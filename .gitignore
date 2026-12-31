@@ -1,0 +1,5 @@
+/target
+
+*.studio
+*.[cC][aA][pP][rR][oO][jJ]
+.env
