@@ -1,0 +1,21 @@
+[package]
+name="atelier"
+version="0.1.0"
+edition="2024"
+
+[dependencies]
+projviewer={git="https://github.com/aossgituser/projviewer.git",rev="863133a44a6fdb911210c0a918f3201679567560", default-features=false}
+anyhow="1"
+three-d-asset="0.10"
+eframe={version="0.31",default-features=false,features=["default_fonts","glow","x11","wayland"]}
+egui-file-dialog="0.10"
+image={version="0.25",default-features=false,features=["png","jpeg","webp"]}
+base64="0.22"
+serde={version="1",features=["derive"]}
+serde_json="1"
+reqwest={version="0.12",default-features=false,features=["blocking","json","multipart","rustls-tls-native-roots"]}
+[profile.dev]
+debug=0
+
+[dev-dependencies]
+tempfile="3"

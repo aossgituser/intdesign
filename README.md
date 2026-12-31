@@ -1,2 +1,54 @@
-# intdesign
-Vibecoded Interior Design Software
+# Atelier
+
+Rust desktop interior design workspace for Chief Architect. Built with egui and the [Projviewer native library](https://github.com/aossgituser/projviewer/tree/863133a44a6fdb911210c0a918f3201679567560). This is an experimental editor. Keep your original project and review any exported copy in Chief Architect.
+
+## Run
+
+Install stable Rust (tested with 1.94 on Linux x86-64), a platform C/C++ toolchain and an OpenGL-capable desktop. Cargo needs access to crates.io and the pinned GitHub repository. For private access, configure Git credentials for that repo and use Cargo's git-fetch-with-cli option if necessary.
+
+```sh
+cargo run --locked
+# Or open directly
+cargo run --release --locked -- "/path/to/House.CAproj"
+```
+
+For the Linux binary archive, extract it and launch `./atelier` from a desktop terminal. Windows and macOS builds have not been tested.
+
+**Offline walkthrough** — Try sample room → Use sample palettes → choose one → Choose a room → Start a manual layout. Orbit the model, expand a piece, change its dimensions and colour, then save a session. The sample contains no Chief archive and cannot produce one. You can also import an existing render and furnish manually.
+
+## Working with a house
+
+1. Open a .CAproj and choose the embedded plan if prompted. Add reference images in one or more batches. Use JPEG, PNG or WebP.
+2. Enter an OpenAI API key in the sidebar or set `OPENAI_API_KEY` before launch. Choose **Generate palettes with AI**, then select a single scheme. The five swatches represent wall, floor, upholstery, wood and accent colours.
+3. Pick a room. Check the generated plan against the house. Blue lines indicate windows and orange lines indicate doors or other openings. The plan uses nearby wall axes and recorded room extents. Adjacent walls can appear, especially in open or irregular rooms. Edit the style and camera notes, then choose **Render with AI**.
+4. Select a view, describe a change and choose **Revise with AI**. Each result is a separate view, so any earlier image can be revised again. Save PNGs independently.
+5. Choose **Extract items with AI** on the preferred image. Check the numbered footprints against the plan and compare the 3D furniture preview with the source image. Expand a row to change dimensions or placement. Positions are metres from room centre, X right and Z down. Lift starts at floor level. Positive degrees turn counterclockwise from facing right. Exclude unsuitable pieces or change the library match.
+6. Save the JSON schedule and **Export new .CAproj** using a fresh filename. Export applies the included items from the current view only. Confirm room, floor, orientation, dimensions, clearances, colours and save/reopen behaviour in Chief Architect before relying on it.
+
+**Save session** writes a new unencrypted .studio file containing references, palettes, prompts, views and layouts. Save before closing, replacing a project or restoring a session. Reopen the same unchanged archive and plan first, then restore. Sample sessions restore from a fresh launch.
+
+## Native scope
+
+The [format notes](docs/format/README.md) are copied from [Projviewer at 863133a](https://github.com/aossgituser/projviewer/tree/863133a44a6fdb911210c0a918f3201679567560/docs/format). References from those notes to implementation files, samples and tests refer to the upstream tree.
+
+The writer supports compatible X17/X18 plans with the required native tables. It checks source bytes and validates written changes before publishing a new archive. It refuses to overwrite an existing project. Its internal verification does not certify acceptance or resaving by Chief Architect.
+
+The 13 stock models approximate visible items as tinted static symbols. Existing furnishings remain. The 3D preview shows new pieces and an illustrative rectangular floor. It does not show the whole house or check collisions. Wall and flooring changes, built-ins and unmatched items require manual work from the schedule. AI estimates may miss items or change architecture. Measurements and products need independent verification.
+
+## API use and privacy
+
+AI actions are optional and billable. The client sends requests directly to api.openai.com. The archive and key are excluded from session data, and the archive stays local. Palette analysis sends resized photos (up to 900 px per side) to gpt-4.1 in batches of 12 and combines larger sets with another request. Image edits use gpt-image-1 with the plan, room name, dimensions, design prompt, first 14 references and the selected prior render for revisions. Extraction sends the final image, plan and dimensions to gpt-4.1. Use only images and plans you can share. Network, account, context and model limits apply.
+
+## Verification
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+Tests use a local HTTP fixture, generated geometry and in-memory furniture. To exercise the actual writer with your own compatible sample containing a first-floor room larger than 2 × 2 m, run the following in a POSIX shell. Omit CHIEF_PLAN for a single-plan archive. The test inserts a chair into a temporary copy and reimports it using Projviewer.
+
+```sh
+CHIEF_SAMPLE="/path/to/House.CAproj" CHIEF_PLAN="Plans and Layouts/House.plan" cargo test --locked chief_copy_roundtrip -- --ignored
+```
