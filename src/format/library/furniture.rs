@@ -2,6 +2,7 @@
 //! stable so a saved finish still refers to the same part on reopen.
 use super::{Asset, Item};
 use crate::model::*;
+mod studio;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Furniture {
@@ -25,10 +26,21 @@ pub enum Furniture {
     Rod,
     Drape,
     Paint,
+    Folio,
+    Florals,
+    Throw,
+    Curtain,
+    Pillow,
+    Carpet,
+    BrassLamp,
+    Olive,
+    Side,
+    Joinery,
+    Lounge,
 }
 
 impl Furniture {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 31] = [
         Self::Chair,
         Self::Armchair,
         Self::Sofa,
@@ -49,7 +61,34 @@ impl Furniture {
         Self::Rod,
         Self::Drape,
         Self::Paint,
+        Self::Folio,
+        Self::Florals,
+        Self::Throw,
+        Self::Curtain,
+        Self::Pillow,
+        Self::Carpet,
+        Self::BrassLamp,
+        Self::Olive,
+        Self::Side,
+        Self::Joinery,
+        Self::Lounge,
     ];
+    pub fn studio(self) -> bool {
+        matches!(
+            self,
+            Self::Lounge
+                | Self::Joinery
+                | Self::Side
+                | Self::Olive
+                | Self::BrassLamp
+                | Self::Carpet
+                | Self::Pillow
+                | Self::Curtain
+                | Self::Throw
+                | Self::Florals
+                | Self::Folio
+        )
+    }
     pub fn is_detail(self) -> bool {
         matches!(
             self,
@@ -84,6 +123,17 @@ impl Furniture {
             Self::Rod => "rod",
             Self::Drape => "drape",
             Self::Paint => "paint",
+            Self::Folio => "folio",
+            Self::Florals => "florals",
+            Self::Throw => "throw",
+            Self::Curtain => "curtain",
+            Self::Pillow => "pillow",
+            Self::Carpet => "carpet",
+            Self::BrassLamp => "brasslamp",
+            Self::Olive => "olive",
+            Self::Side => "side",
+            Self::Joinery => "joinery",
+            Self::Lounge => "lounge",
         }
     }
     pub(super) fn from_key(key: &str) -> Option<Self> {
@@ -111,6 +161,17 @@ impl Furniture {
             Self::Rod => "Curtain rod",
             Self::Drape => "Pleated curtain",
             Self::Paint => "Wall paint panel",
+            Self::Folio => "Bound volume",
+            Self::Florals => "Vase with stems",
+            Self::Throw => "Fringed throw",
+            Self::Curtain => "Linen drape",
+            Self::Pillow => "Piped cushion",
+            Self::Carpet => "Medallion rug",
+            Self::BrassLamp => "Drum shade lamp",
+            Self::Olive => "Olive tree",
+            Self::Side => "Walnut side table",
+            Self::Joinery => "Parsons coffee table",
+            Self::Lounge => "Tailored sofa",
         }
     }
     /// Local depth, height and width in metres, pivoted about the bottom centre.
@@ -136,6 +197,17 @@ impl Furniture {
             Self::Rod => [0.028, 0.028, 2.],
             Self::Drape => [0.11, 2.45, 0.38],
             Self::Paint => [0.004, 2.5, 1.],
+            Self::Folio => [0.21, 0.032, 0.28],
+            Self::Florals => [0.32, 0.48, 0.32],
+            Self::Throw => [0.55, 0.49, 0.36],
+            Self::Curtain => [0.11, 2.45, 0.37],
+            Self::Pillow => [0.24, 0.43, 0.44],
+            Self::Carpet => [2.64, 0.012, 3.58],
+            Self::BrassLamp => [0.40, 1.64, 0.40],
+            Self::Olive => [0.95, 2.32, 0.96],
+            Self::Side => [0.40, 0.54, 0.40],
+            Self::Joinery => [0.93, 0.36, 0.93],
+            Self::Lounge => [0.94, 0.85, 2.36],
         }
     }
 }
@@ -180,6 +252,9 @@ impl Item {
 }
 
 fn model(kind: Furniture) -> CpuModel {
+    if kind.studio() {
+        return studio::model(kind);
+    }
     let [d, h, w] = kind.size().map(|x| x as f32);
     let mut model = CpuModel {
         name: kind.label().to_owned(),
@@ -401,6 +476,7 @@ fn model(kind: Furniture) -> CpuModel {
             block(LINEN, 0., h - 0.004, 0., d - 0.13, 0.002, w - 0.13);
             block(BLUE, 0., h - 0.002, 0., d - 0.19, 0.002, w - 0.19);
         }
+        _ => unreachable!("studio model"),
     }
     model
 }
