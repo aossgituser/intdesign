@@ -463,13 +463,37 @@ mod tests {
             .find(|r| r.width > 2. && r.depth > 2. && r.floor == 1)
             .context("No first-floor room")?;
         let design = Design {
-            items: vec![Piece::new(Furniture::Chair)],
+            items: vec![Piece {
+                turn: 90.,
+                size: [0.6, 0.95, 0.48],
+                ..Piece::new(Furniture::Chair)
+            }],
             ..Default::default()
         };
         let (doc, h) = house.apply(room, &design)?;
         doc.export_chief(&out, &h, false)?;
         assert!(doc.export_chief(&out, &h, false).is_err());
         let copy = House::read(&out, plan.as_deref())?;
+        // Verify an actual inserted symbol, since any archive edit changes its digest.
+        let reopened = projviewer::document::open(&out, plan.as_deref())?;
+        assert!(
+            reopened.project.owners.values().any(|&id| {
+                if reopened.document.symbol_name(id) != Some(Furniture::Chair.label()) {
+                    return false;
+                }
+                let Some((pivot, yaw, size)) = reopened.document.symbol_frame(id) else {
+                    return false;
+                };
+                (yaw.to_degrees() - 90.).abs() < 1e-5
+                    && pivot
+                        .into_iter()
+                        .chain(size)
+                        .zip(room.pivot.into_iter().chain(design.items[0].size))
+                        .all(|(a, b)| (a - b).abs() < 1e-5)
+            }),
+            "Inserted chair or its transform missing after reimport"
+        );
+        drop(reopened);
         assert_eq!(copy.rooms.len(), house.rooms.len());
         assert_ne!(copy.identity(), house.identity());
         assert_eq!(

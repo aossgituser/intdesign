@@ -24,6 +24,13 @@ pub struct House {
     pub first: usize,
     pub rooms: Vec<Room>,
 }
+// Projviewer assigns finish indices only to nonempty triangle batches.
+fn source_parts(model: &three_d_asset::Model) -> usize {
+    model.geometries.iter().filter(|part| matches!(
+        &part.geometry, three_d_asset::Geometry::Triangles(mesh) if mesh.triangle_count() > 0
+    )).count()
+}
+
 impl House {
     pub fn identity(&self) -> String {
         format!(
@@ -45,7 +52,7 @@ impl House {
         );
         Ok(Self {
             doc: o.document,
-            first: o.project.model.geometries.len(),
+            first: source_parts(&o.project.model),
             rooms,
         })
     }
@@ -249,5 +256,19 @@ impl Piece {
             size: k.size(),
             include: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn empty_mesh_does_not_shift_furniture_finishes() {
+        let mut model = Item::furniture(Furniture::Chair).model().clone();
+        let count = model.geometries.len();
+        let mut empty = model.geometries[0].clone();
+        empty.geometry = three_d_asset::Geometry::Triangles(Default::default());
+        model.geometries.insert(0, empty);
+        assert_eq!(source_parts(&model), count);
     }
 }
