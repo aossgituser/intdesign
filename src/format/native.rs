@@ -24,6 +24,7 @@ struct Changes<'a> {
     deletions: BTreeMap<usize, Frame>,
     lights: BTreeMap<usize, (f32, f32)>,
     frames: BTreeMap<ObjectId, Frame>,
+    layers: BTreeMap<usize, u16>,
     references: BTreeMap<usize, (usize, usize)>,
     swaps: BTreeMap<&'a str, usize>,
 }
@@ -55,6 +56,7 @@ impl Changes<'_> {
         !self.additions.is_empty()
             || !self.deletions.is_empty()
             || !self.frames.is_empty()
+            || !self.layers.is_empty()
             || !self.references.is_empty()
             || !self.lights.is_empty()
     }
@@ -75,6 +77,14 @@ impl Changes<'_> {
             let data = bytes.get_mut(at..at + 4).context("Invalid light field")?;
             ensure!(data == old.to_le_bytes(), "Light output changed in source");
             data.copy_from_slice(&new.to_le_bytes());
+        }
+        for (&at, &new) in &self.layers {
+            let field = bytes.get_mut(at..at + 2).context("Invalid room layer")?;
+            ensure!(
+                field == doc.interior.exposed[&at].3.to_le_bytes(),
+                "Room layer changed in source"
+            );
+            field.copy_from_slice(&new.to_le_bytes());
         }
         for (&at, &(old, new)) in &self.references {
             let field = bytes
@@ -196,6 +206,20 @@ impl Changes<'_> {
                 expected.floor
             );
         }
+        if !self.layers.is_empty() {
+            ensure!(
+                doc.interior.exposed.len() == check.interior.exposed.len(),
+                "Room layer count changed"
+            );
+            for (&at, &(floor, center, lid, old)) in &doc.interior.exposed {
+                let new = self.layers.get(&at).copied().unwrap_or(old);
+                let moved = offsets.at(at).context("Missing room layer")?;
+                ensure!(
+                    check.interior.exposed.get(&moved) == Some(&(floor, center, lid, new)),
+                    "Unexpected room material after export"
+                );
+            }
+        }
         // Regrouping the visible batches is legitimate after a material change.
         // Compare by offsets in the original plan rather than transient mesh indices.
         let flatten = |i: &crate::interior::Interior| {
@@ -313,6 +337,7 @@ impl Document {
         }
         if !transforms_only {
             self.check_bindings(h)?;
+            changes.layers = self.surface_edits.clone();
             for s in self.lights() {
                 if h.lights.contains_key(&s.field) {
                     changes.light(s, h.light_settings(s))?;
@@ -356,7 +381,7 @@ impl Document {
             c.frames.len(),
             c.additions.len(),
             c.deletions.len(),
-            c.references.len(),
+            c.references.len() + c.layers.len(),
             c.swaps.len(),
             c.lights.len(),
             if c.additions.is_empty() {
@@ -620,6 +645,49 @@ impl Document {
             .context("Could not read back the exported copy")?;
         changes.verify(self, &check, &offsets)?;
         temp.persist_noclobber(path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interior::PlanMaterial;
+
+    #[test]
+    fn room_finish_only_changes_two_bytes_and_requires_original_value() -> Result<()> {
+        let mut doc = Document {
+            source: Some("test.plan".into()),
+            modern: true,
+            ..Default::default()
+        };
+        for id in [251, 257] {
+            doc.interior.palette.insert(
+                id,
+                PlanMaterial {
+                    name: format!("Oak {id}"),
+                    rgb: [128; 3],
+                    preview: None,
+                    image: None,
+                    tile: None,
+                },
+            );
+        }
+        doc.interior.exposed.insert(1, (1, [2., 3.], false, 251));
+        assert_eq!(doc.room_layer(1, [2., 3.], false), Some((1, 251)));
+        assert!(doc.room_layer(0, [2., 3.], false).is_none());
+        assert!(doc.room_layer(1, [2., 3.], true).is_none());
+        assert!(doc.set_layer(1, 999).is_err());
+        doc.set_layer(1, 257)?;
+        let h = History::interior();
+        let c = doc.changes(&h, false)?;
+        let mut bytes = [7, 251, 0, 0, 57, 183];
+        c.patch(&doc, &mut bytes)?;
+        assert_eq!(bytes, [7, 1, 1, 0, 57, 183]);
+        assert!(c.patch(&doc, &mut bytes).is_err());
+        assert!(doc.changes(&h, true).is_err());
+        doc.interior.exposed.insert(20, (1, [2., 3.], false, 251));
+        assert!(doc.room_layer(1, [2., 3.], false).is_none());
         Ok(())
     }
 }

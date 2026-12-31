@@ -7,6 +7,8 @@ pub use stretch::{Rule, Stretch};
 
 #[derive(Clone, Default)]
 pub(crate) struct Interior {
+    // File offset -> (floor, room centre X/Z, ceiling paint, material ID).
+    pub exposed: BTreeMap<usize, (usize, [f32; 2], bool, u16)>,
     // CPU geometry index -> floor and room ordinal for local finish edits.
     pub room_surfaces: BTreeMap<usize, (usize, usize)>,
     // Datum used to reconstruct each native level, in inches.

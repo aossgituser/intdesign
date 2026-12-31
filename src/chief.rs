@@ -1,3 +1,4 @@
+pub mod materials;
 use anyhow::{Context, Result, ensure};
 use atelier::{
     document::{self, Document},
@@ -112,7 +113,26 @@ impl House {
             }
             count += 1;
         }
-        ensure!(count > 0, "Include at least one piece of furniture");
+        let mut seen = Vec::new();
+        for request in design.materials.iter().filter(|r| !r.skip) {
+            ensure!(
+                !seen.contains(&request.surface),
+                "Choose one finish per surface"
+            );
+            seen.push(request.surface);
+            for (location, id) in request.resolve(&doc, room) {
+                match location {
+                    materials::Location::Layer(at) => doc.set_layer(at, id)?,
+                    materials::Location::Part(target) => {
+                        let mut props = history.get(target);
+                        props.finish.plan_material = Some(id);
+                        ensure!(history.apply(target, props), "Rejected material assignment");
+                    }
+                }
+                count += 1;
+            }
+        }
+        ensure!(count > 0, "Include furniture or match a supported finish");
         Ok((doc, history))
     }
 }
@@ -229,6 +249,8 @@ impl Room {
 pub struct Design {
     pub items: Vec<Piece>,
     pub finishes: Vec<String>,
+    #[serde(default)]
+    pub materials: Vec<materials::Request>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Piece {

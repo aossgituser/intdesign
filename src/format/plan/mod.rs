@@ -946,7 +946,28 @@ pub fn read(d: Data, mut archive: Option<Assets<'_>>, layout: Layout) -> Result<
         let rooms = parts
             .iter()
             .filter(|(k, _)| *k == 23)
-            .filter_map(|(_, r)| rooms::read(r, z, &types, version))
+            .filter_map(|(_, r)| {
+                let room = rooms::read(r, z, &types, version)?;
+                if version == Revision::X18
+                    && let Some(fields) = finishes::exposed(r)
+                {
+                    for (side, field) in fields.into_iter().enumerate() {
+                        if let Some(at) = field {
+                            let offset = r.as_ptr() as usize - file_start + at;
+                            project.interior.exposed.insert(
+                                offset,
+                                (
+                                    index,
+                                    [room.center.x, room.center.z],
+                                    side == 1,
+                                    u(r, at) as u16,
+                                ),
+                            );
+                        }
+                    }
+                }
+                Some(room)
+            })
             .collect::<Vec<_>>();
         // Furniture can be added to an attic or removed from an empty room.
         // Changing its presence must not add a slab or move the lights below.
