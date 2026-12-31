@@ -1,3 +1,4 @@
+mod details;
 pub mod materials;
 use anyhow::{Context, Result, ensure};
 use atelier::{
@@ -18,6 +19,8 @@ pub struct Room {
     pub width: f64,
     pub depth: f64,
     // Coordinates in metres, relative to room centre. Positive z points down the plan.
+    #[serde(skip)]
+    pub(crate) details: Vec<Piece>,
     pub lines: Vec<([f64; 2], [f64; 2], usize)>,
 }
 pub struct House {
@@ -181,20 +184,28 @@ pub fn rooms(f: &Floor) -> Vec<Room> {
                     }
                 }
             }
-            Some(Room {
+            let mut room = Room {
+                details: vec![],
                 name: r.name.trim().into(),
                 floor: f.index,
                 pivot,
                 width,
                 depth,
                 lines,
-            })
+            };
+            room.details = f
+                .walls
+                .iter()
+                .flat_map(|w| details::wall_details(&room, w))
+                .collect();
+            Some(room)
         })
         .collect()
 }
 impl Room {
     pub fn demo() -> Self {
         Self {
+            details: vec![],
             name: "Living room".into(),
             floor: 1,
             pivot: [0.; 3],
@@ -252,7 +263,7 @@ pub struct Design {
     #[serde(default)]
     pub materials: Vec<materials::Request>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Piece {
     pub name: String,
     pub model: String,

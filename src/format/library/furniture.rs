@@ -18,10 +18,17 @@ pub enum Furniture {
     Pendant,
     Planter,
     Artwork,
+    Book,
+    Bowl,
+    Vase,
+    Cushion,
+    Rod,
+    Drape,
+    Paint,
 }
 
 impl Furniture {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 20] = [
         Self::Chair,
         Self::Armchair,
         Self::Sofa,
@@ -35,7 +42,26 @@ impl Furniture {
         Self::Pendant,
         Self::Planter,
         Self::Artwork,
+        Self::Book,
+        Self::Bowl,
+        Self::Vase,
+        Self::Cushion,
+        Self::Rod,
+        Self::Drape,
+        Self::Paint,
     ];
+    pub fn is_detail(self) -> bool {
+        matches!(
+            self,
+            Self::Cushion
+                | Self::Drape
+                | Self::Rod
+                | Self::Book
+                | Self::Bowl
+                | Self::Vase
+                | Self::Paint
+        )
+    }
     fn key(self) -> &'static str {
         match self {
             Self::Chair => "chair",
@@ -51,6 +77,13 @@ impl Furniture {
             Self::Pendant => "pendant",
             Self::Planter => "planter",
             Self::Artwork => "artwork",
+            Self::Book => "book",
+            Self::Bowl => "bowl",
+            Self::Vase => "vase",
+            Self::Cushion => "cushion",
+            Self::Rod => "rod",
+            Self::Drape => "drape",
+            Self::Paint => "paint",
         }
     }
     pub(super) fn from_key(key: &str) -> Option<Self> {
@@ -71,6 +104,13 @@ impl Furniture {
             Self::Pendant => "Pendant light",
             Self::Planter => "Planter",
             Self::Artwork => "Framed art",
+            Self::Book => "Hardcover book",
+            Self::Bowl => "Decorative bowl",
+            Self::Vase => "Ceramic vase",
+            Self::Cushion => "Throw cushion",
+            Self::Rod => "Curtain rod",
+            Self::Drape => "Pleated curtain",
+            Self::Paint => "Wall paint panel",
         }
     }
     /// Local depth, height and width in metres, pivoted about the bottom centre.
@@ -89,6 +129,13 @@ impl Furniture {
             Self::Pendant => [0.44, 0.75, 0.44],
             Self::Planter => [0.45, 0.85, 0.45],
             Self::Artwork => [0.04, 0.72, 0.55],
+            Self::Book => [0.21, 0.032, 0.28],
+            Self::Bowl => [0.26, 0.08, 0.26],
+            Self::Vase => [0.17, 0.24, 0.17],
+            Self::Cushion => [0.2, 0.44, 0.46],
+            Self::Rod => [0.028, 0.028, 2.],
+            Self::Drape => [0.11, 2.45, 0.38],
+            Self::Paint => [0.004, 2.5, 1.],
         }
     }
 }
@@ -155,6 +202,50 @@ fn model(kind: Furniture) -> CpuModel {
                     .expect("upright cylinder");
                 cylinder
             }
+            Furniture::Rod => {
+                let mut rod = vessel(&[(0., -1.), (1., -1.), (1., 1.), (0., 1.)]);
+                rod.transform(Mat4::from_angle_x(Deg(90.)))
+                    .expect("horizontal rod");
+                rod
+            }
+            Furniture::Drape => curtain(),
+            Furniture::Vase => vessel(&[
+                (0., -1.),
+                (0.56, -1.),
+                (0.9, -0.7),
+                (1., -0.25),
+                (0.94, 0.18),
+                (0.42, 0.62),
+                (0.39, 1.),
+                (0.32, 1.),
+                (0.32, 0.55),
+                (0., 0.48),
+            ]),
+            Furniture::Bowl => vessel(&[
+                (0., -1.),
+                (0.42, -1.),
+                (0.72, -0.58),
+                (0.97, 0.54),
+                (1., 1.),
+                (0.94, 1.),
+                (0.89, 0.54),
+                (0.64, -0.37),
+                (0.37, -0.69),
+                (0., -0.69),
+            ]),
+            Furniture::Cushion => {
+                let mut m = CpuMesh::sphere(16);
+                let mut pts = m.positions.to_f32();
+                for p in &mut pts {
+                    let round = |v: f32| v.signum() * v.abs().powf(0.48);
+                    p.y = round(p.y);
+                    p.z = round(p.z);
+                    p.x = p.x.signum() * p.x.abs().powf(0.85);
+                }
+                m.positions = Positions::F32(pts);
+                m.compute_normals();
+                m
+            }
             Furniture::Planter if y > 0. => CpuMesh::sphere(12),
             _ => CpuMesh::cube(),
         };
@@ -198,6 +289,18 @@ fn model(kind: Furniture) -> CpuModel {
         }
     }
     match kind {
+        Furniture::Drape
+        | Furniture::Rod
+        | Furniture::Paint
+        | Furniture::Cushion
+        | Furniture::Bowl
+        | Furniture::Vase => block(LINEN, 0., 0., 0., d, h, w),
+        Furniture::Book => {
+            for y in [0., h * 0.88] {
+                block(NAVY, 0., y, 0., d, h * 0.12, w);
+            }
+            block(LINEN, 0., h * 0.12, 0., d * 0.94, h * 0.76, w * 0.97);
+        }
         Furniture::Chair => {
             block(OAK, 0., legs, 0., d, 0.045, w);
             block(LINEN, 0.03, 0.46, 0., d - 0.07, 0.036, w - 0.02);
@@ -300,6 +403,67 @@ fn model(kind: Furniture) -> CpuModel {
         }
     }
     model
+}
+
+// Both surfaces use unit bounds, resized by the shared preset transform.
+fn vessel(profile: &[(f32, f32)]) -> CpuMesh {
+    let mut points = vec![];
+    let ring = |(r, y): (f32, f32), i: usize| {
+        let t = std::f32::consts::TAU * ((i % 32) as f32 / 32.);
+        vec3(r * t.cos(), y, r * t.sin())
+    };
+    for pair in profile.windows(2) {
+        for i in 0..32 {
+            let a = ring(pair[0], i);
+            let b = ring(pair[1], i);
+            let c = ring(pair[1], i + 1);
+            let d = ring(pair[0], i + 1);
+            if b != c {
+                points.extend([a, b, c])
+            }
+            if a != d {
+                points.extend([a, c, d])
+            }
+        }
+    }
+    let mut mesh = CpuMesh {
+        positions: Positions::F32(points),
+        ..Default::default()
+    };
+    mesh.compute_normals();
+    mesh
+}
+
+fn curtain() -> CpuMesh {
+    let point = |i: usize, side: f32, y: f32| {
+        let z = i as f32 / 24. - 1.;
+        let wave = (i as f32 * std::f32::consts::FRAC_PI_4).sin();
+        vec3(0.94 * wave + side * 0.06, y, z * (0.96 - 0.04 * y))
+    };
+    let mut points = vec![];
+    let mut quad = |a, b, c, d| points.extend([a, b, c, a, c, d]);
+    for i in 0..48 {
+        let [a, b, c, d] =
+            [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(side, y)| point(i, side, y));
+        let [e, f, g, h] =
+            [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(side, y)| point(i + 1, side, y));
+        quad(a, b, f, e);
+        quad(b, c, g, f);
+        quad(c, d, h, g);
+        quad(d, a, e, h);
+        if i == 0 {
+            quad(d, c, b, a)
+        }
+        if i == 47 {
+            quad(e, f, g, h)
+        }
+    }
+    let mut mesh = CpuMesh {
+        positions: Positions::F32(points),
+        ..Default::default()
+    };
+    mesh.compute_normals();
+    mesh
 }
 
 #[cfg(test)]

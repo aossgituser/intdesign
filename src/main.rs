@@ -178,7 +178,11 @@ impl App {
                 self.photo = None;
                 self.step = 3;
             }
-            Ok(Done::Extract(v)) => {
+            Ok(Done::Extract(mut v)) => {
+                if let Some(h) = &self.house {
+                    let r = &self.session.revisions[self.session.current];
+                    v.decorate(&h.rooms[r.room], &h.doc, r.palette.colors);
+                }
                 self.session.revisions[self.session.current].design = Some(v);
                 self.step = 4;
             }

@@ -57,6 +57,15 @@ pub fn render(room: &Room, d: &Design, floor: [u8; 3], angle: f32) -> Result<Rgb
     let mut doc = Document::default();
     for p in d.items.iter().filter(|p| p.include) {
         let Some(kind) = p.kind() else { continue };
+        // Cut away panels on the camera side to keep the room visible.
+        if kind == atelier::library::Furniture::Paint {
+            let n = usize::from(p.turn == 90.);
+            let mut normal = vec3(0., 0., 0.);
+            normal[n * 2] = p.at[n].signum() as f32;
+            if camera.transform_vector(normal).z > 0. {
+                continue;
+            }
+        }
         let (_, model) = doc.insert_item(Item::furniture(kind), room.floor, [0.; 3], 1.)?;
         let size = kind.size();
         let s = |i: usize| (p.size[i] / size[i]) as f32;

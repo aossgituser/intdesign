@@ -656,6 +656,12 @@ impl App {
                 picture(ui, img, ui.available_width(), side);
             }
         });
+        if let Some(h) = &self.house {
+            if ui.button("Add room details from schedule").clicked() {
+                d.decorate(&room, &h.doc, r.palette.colors);
+            }
+            ui.small("Wall colour uses removable paint panels. Check openings, cushions and tabletop heights before export.");
+        }
         tag(ui, "INCLUDED FURNITURE    /    METRES");
         ui.small("X right and Z down from room centre. Turn counterclockwise from right. Expand an item to adjust.");
         for (i, p) in d.items.iter_mut().enumerate() {
@@ -694,7 +700,7 @@ impl App {
                     });
                     ui.horizontal_wrapped(|ui| {
                         for (v, l) in p.size.iter_mut().zip(["Depth ", "Height ", "Width "]) {
-                            ui.add(DragValue::new(v).prefix(l).speed(0.01).range(0.01..=30.));
+                            ui.add(DragValue::new(v).prefix(l).speed(0.01).range(0.001..=30.));
                         }
                     });
                 });
@@ -752,7 +758,7 @@ impl App {
         if ui.button("+   Add finish").clicked() {
             d.finishes.push(String::new());
         }
-        ui.label("Export adds checked furniture and applies checked matches to existing objects in the room bounds and X18 room layers. Review walls and unmatched finishes manually. Schedule text is descriptive.");
+        ui.label("Export adds checked furniture and applies checked matches to existing objects in the room bounds and X18 room layers. Check the placement of paint panels and review unmatched finishes. Schedule text is descriptive.");
         if self.demo {
             ui.label("Sample room only. Open a Chief project to export a furnished copy.");
         }
