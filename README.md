@@ -1,10 +1,10 @@
 # Atelier
 
-Rust desktop interior design workspace for Chief Architect. Built with egui and the [Projviewer native library](https://github.com/aossgituser/projviewer/tree/863133a44a6fdb911210c0a918f3201679567560). This is an experimental editor. Keep your original project and review any exported copy in Chief Architect.
+Rust desktop interior design workspace for Chief Architect. Built with egui and an [in-repository Chief Architect format library](docs/format/ORIGIN.md). This is an experimental editor. Keep your original project and review any exported copy in Chief Architect.
 
 ## Run
 
-Install stable Rust (tested with 1.94 on Linux x86-64), a platform C/C++ toolchain and an OpenGL-capable desktop. Cargo needs access to crates.io and the pinned GitHub repository. For private access, configure Git credentials for that repo and use Cargo's git-fetch-with-cli option if necessary.
+Install stable Rust (tested with 1.94 on Linux x86-64), a platform C/C++ toolchain and an OpenGL-capable desktop. Cargo downloads dependencies from crates.io. The build requires no additional Git checkout or GitHub credentials.
 
 ```sh
 cargo run --locked
@@ -47,7 +47,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Tests use a local HTTP fixture, generated geometry and in-memory furniture. To exercise the actual writer with your own compatible sample containing a first-floor room larger than 2 × 2 m, run the following in a POSIX shell. Omit CHIEF_PLAN for a single-plan archive. The test inserts a chair into a temporary copy and reimports it using Projviewer.
+Tests use a local HTTP fixture, generated geometry and in-memory furniture. To exercise the actual writer with your own compatible sample containing a first-floor room larger than 2 × 2 m, run the following in a POSIX shell. Omit CHIEF_PLAN for a single-plan archive. The test inserts a resized chair, rotates it 90 degrees and reimports the copy. It checks the chair transform, room geometry, original file digest, overwrite protection and raw contents of all unrelated archive members. The output is temporary by default. Set CHIEF_OUTPUT to a new .CAproj path to retain it. Run separately for each embedded plan in a multi-plan project. Verify the resulting copies in Chief Architect before using them for design work.
 
 ```sh
 CHIEF_SAMPLE="/path/to/House.CAproj" CHIEF_PLAN="Plans and Layouts/House.plan" cargo test --locked chief_copy_roundtrip -- --ignored

@@ -1,6 +1,6 @@
 use super::*;
+use atelier::library::Furniture;
 use egui::*;
-use projviewer::library::Furniture;
 const INK: Color32 = Color32::from_rgb(32, 57, 51);
 const PAPER: Color32 = Color32::from_rgb(248, 247, 242);
 const MOSS: Color32 = Color32::from_rgb(53, 91, 76);
@@ -40,6 +40,19 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
             .corner_radius(6),
     )
     .clicked()
+}
+fn room_label(rooms: &[Room], index: usize) -> String {
+    let room = &rooms[index];
+    let same = |r: &&Room| r.floor == room.floor && r.name.eq_ignore_ascii_case(&room.name);
+    let suffix = if rooms.iter().filter(same).count() > 1 {
+        format!(" ({})", rooms[..=index].iter().filter(same).count())
+    } else {
+        String::new()
+    };
+    format!(
+        "Floor {}   /   {}{}   •   {:.2} × {:.2} m",
+        room.floor, room.name, suffix, room.width, room.depth
+    )
 }
 fn tag(ui: &mut Ui, label: &str) {
     ui.label(RichText::new(label).size(12.).strong().color(CLAY));
@@ -399,19 +412,13 @@ impl App {
     }
     fn plan(&mut self, ui: &mut Ui) -> Result<()> {
         if let Some(h) = &self.house {
-            let label = |r: &Room| {
-                format!(
-                    "Floor {}   /   {}   •   {:.2} × {:.2} m",
-                    r.floor, r.name, r.width, r.depth
-                )
-            };
             ComboBox::from_id_salt("room")
                 .width(380.)
-                .selected_text(label(&h.rooms[self.session.room]))
+                .selected_text(room_label(&h.rooms, self.session.room))
                 .show_ui(ui, |ui| {
-                    for (i, r) in h.rooms.iter().enumerate() {
+                    for i in 0..h.rooms.len() {
                         if ui
-                            .selectable_value(&mut self.session.room, i, label(r))
+                            .selectable_value(&mut self.session.room, i, room_label(&h.rooms, i))
                             .changed()
                         {
                             self.wire = None;
@@ -518,9 +525,10 @@ impl App {
         }
         ui.label(format!(
             "{}   /   {}",
-            self.house
-                .as_ref()
-                .map_or("Living room", |h| h.rooms[r.room].name.as_str()),
+            self.house.as_ref().map_or_else(
+                || "Living room".to_owned(),
+                |h| room_label(&h.rooms, r.room)
+            ),
             r.palette.name
         ));
         picture(ui, self.photo.as_ref().unwrap(), ui.available_width(), 400.);
@@ -579,7 +587,10 @@ impl App {
             self.photo = Some(texture(ui.ctx(), &r.image)?);
         }
         let d = r.design.as_mut().unwrap();
-        ui.label(format!("{}   /   {:.2} × {:.2} m   •   Check estimated footprints against walls and existing furniture.",room.name,room.width,room.depth));
+        if let Some(h) = &self.house {
+            ui.label(room_label(&h.rooms, index));
+        }
+        ui.label("Check estimated footprints against walls and existing furniture.");
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.perspective, false, "Source image");
             ui.selectable_value(&mut self.perspective, true, "3D furniture preview");
@@ -764,6 +775,20 @@ pub(crate) fn samples() -> Vec<Palette> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn duplicate_room_labels_are_numbered_per_floor() {
+        let rooms = [
+            Room::demo(),
+            Room::demo(),
+            Room {
+                floor: 2,
+                ..Room::demo()
+            },
+        ];
+        assert!(room_label(&rooms, 0).contains("Living room (1)"));
+        assert!(room_label(&rooms, 1).contains("Living room (2)"));
+        assert!(!room_label(&rooms, 2).contains('('));
+    }
     #[test]
     fn all_workspace_pages_paint_with_a_design() -> Result<()> {
         let ctx = Context::default();
