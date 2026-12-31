@@ -1,15 +1,15 @@
 use anyhow::{Context, Result, ensure};
-use image::{Rgb, RgbImage};
-use projviewer::{
+use atelier::{
     document::{self, Document},
     edit::{History, Target},
     library::{Furniture, Item},
     model::{Floor, OpeningKind},
 };
+use image::{Rgb, RgbImage};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Room {
     pub name: String,
     pub floor: usize,
@@ -41,7 +41,7 @@ impl House {
     }
     pub fn read(path: &Path, plan: Option<&str>) -> Result<Self> {
         ensure!(
-            projviewer::import::ext(path) == "caproj",
+            atelier::import::ext(path) == "caproj",
             "Choose a Chief Architect .CAproj archive"
         );
         let o = document::open(path, plan)?;
@@ -87,7 +87,7 @@ impl House {
             let base = kind.size();
             props.placement.scale = std::array::from_fn(|i| p.size[i] / base[i]);
             ensure!(
-                projviewer::edit::valid(props),
+                atelier::edit::valid(props),
                 "Check dimensions or rotation for {}",
                 p.name
             );

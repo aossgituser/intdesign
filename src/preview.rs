@@ -1,8 +1,8 @@
 // Orthographic thumbnail of the same meshes and transforms used for native insertion.
 use crate::chief::{Design, Room};
 use anyhow::Result;
+use atelier::{document::Document, library::Item};
 use image::{Rgb, RgbImage};
-use projviewer::{document::Document, library::Item};
 use three_d_asset::{Geometry, prelude::*};
 
 struct Canvas {

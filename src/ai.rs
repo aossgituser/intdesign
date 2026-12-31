@@ -148,7 +148,7 @@ impl Api {
         Ok(data.into())
     }
     pub fn extract(&self, room: &Room, render: String) -> Result<Design> {
-        let labels = projviewer::library::Furniture::ALL.map(|k| k.label());
+        let labels = atelier::library::Furniture::ALL.map(|k| k.label());
         let request = format!(
             r#"Analyse the first image against the second (floor plan). Return JSON {{"items":[{{"name":"detailed item and material","model":"exact library label","rgb":[165,125,80],"at":[0,0],"lift":0,"turn":0,"size":[0.8,0.9,2.1],"include":true}}],"finishes":["location, material, colour, application"]}}. Catalogue all visible furnishings individually. Library labels: {labels:?}. Map each to closest suitable model or use model "" and include false for unsupported items. Include every surface finish, fixture and built-in in finishes. Use RGB integers. Estimate size [depth,height,width] metres. Room {:.2} m wide x {:.2} m deep. at = bottom centre [x,z] metres from room centre, +x right, +z down the plan. lift metres above floor, turn degrees CCW from facing right. Keep pieces inside, avoid overlaps and openings (orange doors, blue windows)."#,
             room.width, room.depth
@@ -196,7 +196,7 @@ mod tests {
         let chat = |v: Value| json!({"choices":[{"message":{"content":v.to_string()}}]});
         let options = chat(json!({"palettes":crate::ui::samples()}));
         let details = chat(
-            json!({"items":[crate::chief::Piece::new(projviewer::library::Furniture::Chair)],"finishes":["Ash floor"]}),
+            json!({"items":[crate::chief::Piece::new(atelier::library::Furniture::Chair)],"finishes":["Ash floor"]}),
         );
         let worker = std::thread::spawn(move || {
             for (i, reply) in [options, photo.clone(), photo, details].iter().enumerate() {

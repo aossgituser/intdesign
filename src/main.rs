@@ -134,7 +134,7 @@ impl App {
             match House::read(&path, plan.as_deref()) {
                 Ok(h) => Ok(Done::House(Box::new(h))),
                 Err(e) => {
-                    if let Some(list) = e.downcast_ref::<projviewer::import::Plans>() {
+                    if let Some(list) = e.downcast_ref::<atelier::import::Plans>() {
                         Ok(Done::Plans(path, list.0.clone()))
                     } else {
                         Err(e)
@@ -350,16 +350,16 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chief::Piece;
-    use projviewer::{
+    use atelier::{
         library::Furniture,
         model::{Floor, ObjectId, Opening, OpeningKind, Wall},
     };
+    use chief::Piece;
     #[test]
     fn inches_to_room_and_openings() {
         let floor = Floor {
             index: 2,
-            rooms: vec![projviewer::model::Room {
+            rooms: vec![atelier::model::Room {
                 name: "Den".into(),
                 center: three_d_asset::prelude::vec3(1.27, 4.524, 0.),
                 extent: [2.54, 2.54],
@@ -456,11 +456,14 @@ mod tests {
         let plan = std::env::var("CHIEF_PLAN").ok();
         let house = House::read(&path, plan.as_deref())?;
         let temp = tempfile::tempdir()?;
-        let out = temp.path().join("copy.CAproj");
+        let out = std::env::var_os("CHIEF_OUTPUT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| temp.path().join("copy.CAproj"));
         let room = house
             .rooms
             .iter()
-            .find(|r| r.width > 2. && r.depth > 2. && r.floor == 1)
+            .filter(|r| r.width > 2. && r.depth > 2. && r.floor == 1)
+            .max_by_key(|r| r.name.eq_ignore_ascii_case("living"))
             .context("No first-floor room")?;
         let design = Design {
             items: vec![Piece {
@@ -473,9 +476,37 @@ mod tests {
         let (doc, h) = house.apply(room, &design)?;
         doc.export_chief(&out, &h, false)?;
         assert!(doc.export_chief(&out, &h, false).is_err());
-        let copy = House::read(&out, plan.as_deref())?;
+        let selected = house
+            .doc
+            .selected_plan()
+            .context("Expected embedded plan")?;
+        // A furniture edit should leave every other member byte-for-byte intact.
+        let mut before = zip::ZipArchive::new(fs::File::open(&path)?)?;
+        let mut after = zip::ZipArchive::new(fs::File::open(&out)?)?;
+        assert_eq!(before.len(), after.len());
+        for i in 0..before.len() {
+            let mut a = before.by_index_raw(i)?;
+            let index = after
+                .index_for_name(a.name())
+                .context("Missing archive member")?;
+            let mut b = after.by_index_raw(index)?;
+            if a.name() != selected {
+                let hash = |r: &mut dyn std::io::Read| -> Result<blake3::Hash> {
+                    let mut h = blake3::Hasher::new();
+                    std::io::copy(r, &mut h)?;
+                    Ok(h.finalize())
+                };
+                assert_eq!(hash(&mut a)?, hash(&mut b)?, "Changed member {}", a.name());
+            }
+        }
+        eprintln!(
+            "Checked {} unrelated members, room {} on floor {}",
+            before.len() - 1,
+            room.name,
+            room.floor
+        );
         // Verify an actual inserted symbol, since any archive edit changes its digest.
-        let reopened = projviewer::document::open(&out, plan.as_deref())?;
+        let reopened = atelier::document::open(&out, plan.as_deref())?;
         assert!(
             reopened.project.owners.values().any(|&id| {
                 if reopened.document.symbol_name(id) != Some(Furniture::Chair.label()) {
@@ -493,12 +524,20 @@ mod tests {
             }),
             "Inserted chair or its transform missing after reimport"
         );
-        drop(reopened);
-        assert_eq!(copy.rooms.len(), house.rooms.len());
-        assert_ne!(copy.identity(), house.identity());
+        let rooms: Vec<_> = reopened
+            .project
+            .floors
+            .iter()
+            .flat_map(chief::rooms)
+            .collect();
+        assert_eq!(rooms, house.rooms);
+        assert_eq!(reopened.document.selected_plan(), Some(selected));
+        assert_ne!(reopened.document.source_digest(), house.doc.source_digest());
+        let mut original = blake3::Hasher::new();
+        original.update_reader(fs::File::open(&path)?)?;
         assert_eq!(
-            House::read(&path, plan.as_deref())?.identity(),
-            house.identity()
+            original.finalize().to_hex().as_str(),
+            house.doc.source_digest()
         );
         Ok(())
     }
