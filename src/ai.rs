@@ -150,12 +150,12 @@ impl Api {
     pub fn extract(&self, room: &Room, render: String) -> Result<Design> {
         let labels = atelier::library::Furniture::ALL.map(|k| k.label());
         let request = format!(
-            r#"Analyse the first image against the second (floor plan). Return JSON {{"items":[{{"name":"detailed item and material","model":"exact library label","rgb":[165,125,80],"at":[0,0],"lift":0,"turn":0,"size":[0.8,0.9,2.1],"include":true}}],"finishes":["location, material, colour, application"]}}. Catalogue all visible furnishings individually. Library labels: {labels:?}. Map each to closest suitable model or use model "" and include false for unsupported items. Include every surface finish, fixture and built-in in finishes. Use RGB integers. Estimate size [depth,height,width] metres. Room {:.2} m wide x {:.2} m deep. at = bottom centre [x,z] metres from room centre, +x right, +z down the plan. lift metres above floor, turn degrees CCW from facing right. Keep pieces inside, avoid overlaps and openings (orange doors, blue windows)."#,
+            r#"Analyse the first image against the second (floor plan). Return JSON {{"items":[{{"name":"detailed item and material","model":"exact library label","rgb":[165,125,80],"at":[0,0],"lift":0,"turn":0,"size":[0.8,0.9,2.1],"include":true}}],"finishes":["location, material, colour, application"],"materials":[{{"surface":"upholstery","rgb":[217,200,174],"keywords":["linen","chenille"]}}]}}. For each visible surface use one materials entry per category. Valid categories are floor, ceiling, upholstery, sofa_legs, coffee_table, mantel, picture_frame. Give target RGB and short material name fragments including close alternatives (e.g. oak, walnut, bone, brass). Omit other categories from materials. Catalogue all visible furnishings individually. Library labels: {labels:?}. Map each to closest suitable model or use model "" and include false for unsupported items. Include every surface finish, fixture and built-in in finishes. Use RGB integers. Estimate size [depth,height,width] metres. Room {:.2} m wide x {:.2} m deep. at = bottom centre [x,z] metres from room centre, +x right, +z down the plan. lift metres above floor, turn degrees CCW from facing right. Keep pieces inside, avoid overlaps and openings (orange doors, blue windows)."#,
             room.width, room.depth
         );
         let d: Design = self.vision(&request, &[render, wire(room)?])?;
         ensure!(
-            !d.items.is_empty() || !d.finishes.is_empty(),
+            !d.items.is_empty() || !d.finishes.is_empty() || !d.materials.is_empty(),
             "No design details found"
         );
         Ok(d)

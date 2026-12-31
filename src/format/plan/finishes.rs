@@ -28,17 +28,34 @@ fn assembly(d: Data) -> Option<(f32, Data)> {
     (sum <= 12.).then_some((sum, rest))
 }
 
-fn pair(room: Data) -> Option<Depths> {
+fn paired(room: Data) -> Option<(Depths, usize, Option<usize>)> {
     let mut matches = memmem::find_iter(room, &const { 2u32.to_le_bytes() }).filter_map(|i| {
         let (floor, tail) = assembly(&room[i + 4..])?;
         if tail.get(..4)? != [1, 0, 0, 0] {
             return None;
         }
         let (ceiling, _) = assembly(&tail[4..])?;
-        Some(Depths { floor, ceiling })
+        let lid = &tail[4..];
+        let paint = room.len() - lid.len() + 400 * (u(lid, 0) - 1);
+        Some((
+            Depths { floor, ceiling },
+            i + 36,
+            (f(room, paint + 24) == 0.).then_some(paint + 32),
+        ))
     });
     let depths = matches.next()?;
     matches.next().is_none().then_some(depths)
+}
+
+fn pair(room: Data) -> Option<Depths> {
+    Some(paired(room)?.0)
+}
+
+// The exposed floor is first. Only a zero-depth final ceiling layer
+// represents paint. Never replace the backing or structural assembly.
+pub(super) fn exposed(room: Data) -> Option<[Option<usize>; 2]> {
+    let (_, floor, lid) = paired(room)?;
+    Some([Some(floor), lid])
 }
 
 #[derive(Default)]
@@ -189,6 +206,12 @@ mod tests {
             pair(&[layers(2, &[0.5]), ceiling].concat()).unwrap().floor,
             0.5
         );
+        assert_eq!(exposed(&room), Some([Some(36), Some(1241)]));
+        assert_eq!(
+            exposed(&[floor.clone(), layers(1, &[0.625])].concat()),
+            Some([Some(36), None])
+        );
+        assert_eq!(exposed(&room.repeat(2)), None);
         assert_eq!(pair(&floor), None);
         assert_eq!(pair(&room[..room.len() - 1]), None);
         assert_eq!(pair(&room.repeat(2)), None);

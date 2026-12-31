@@ -14,6 +14,7 @@ use std::{
 };
 #[derive(Default, Clone)]
 pub struct Document {
+    pub(crate) surface_edits: BTreeMap<usize, u16>,
     pub(crate) items: Vec<crate::library::Placed>,
     pub source: Option<PathBuf>,
     pub plan: Option<String>,
@@ -85,6 +86,47 @@ pub fn open(path: &Path, choice: Option<&str>) -> Result<Opened> {
     })
 }
 impl Document {
+    /// Only return instance slots with unique native bindings.
+    pub fn symbol_slots(&self) -> impl Iterator<Item = (crate::edit::Target, &str)> {
+        self.bindings.iter().filter_map(|(&part, (_, fields))| {
+            let object = self.source_ids[part];
+            let name = self.interior.slot_names.get(fields.first()?)?;
+            fields
+                .iter()
+                .all(|f| self.interior.slot_names.get(f) == Some(name))
+                .then_some((crate::edit::Target { object, part }, name.as_str()))
+        })
+    }
+
+    pub fn room_layer(
+        &self,
+        floor: usize,
+        center: [f32; 2],
+        ceiling: bool,
+    ) -> Option<(usize, u16)> {
+        let mut fields =
+            self.interior
+                .exposed
+                .iter()
+                .filter_map(|(&at, &(level, pos, lid, id))| {
+                    ((level, pos, lid) == (floor, center, ceiling)).then_some((at, id))
+                });
+        let first = fields.next()?;
+        (fields.next().is_none() && self.palette().contains_key(&(first.1 as usize)))
+            .then_some(first)
+    }
+
+    pub fn set_layer(&mut self, at: usize, id: usize) -> Result<()> {
+        ensure!(
+            self.interior.exposed.contains_key(&at)
+                && self.palette().contains_key(&id)
+                && id < 0x8000,
+            "Invalid room material"
+        );
+        self.surface_edits.insert(at, id as u16);
+        Ok(())
+    }
+
     pub fn lights(&self) -> &[crate::interior::Light] {
         &self.interior.lights
     }

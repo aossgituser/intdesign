@@ -99,6 +99,8 @@ impl<'a> Paints<'a> {
     ) -> Result<(usize, bool)> {
         let apply = edit.is_some();
         let finish = edit.unwrap_or_default();
+        // A solid finish replaces the preset colour and any inherited texture.
+        let source = source.filter(|_| !finish.uses_solid_colour());
         let base = source.map_or(Srgba::WHITE, |m| m.albedo);
         let mut rgb = [base.r, base.g, base.b];
         if finish.texture.is_some() {
@@ -279,6 +281,29 @@ pub(super) fn fixture(version: Revision, bundle: Option<Bundle>) -> Result<Paint
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn solid_finish_replaces_preset_while_tint_modulates_it() -> Result<()> {
+        let source = CpuMaterial {
+            albedo: Srgba::new_opaque(51, 102, 153),
+            ..Default::default()
+        };
+        for version in [Revision::X17, Revision::X18] {
+            let mut paints = fixture(version, None)?;
+            let tint = [200, 150, 100];
+            for (solid_colour, expected) in [(true, tint), (false, [40, 60, 60])] {
+                let finish = Finish {
+                    tint,
+                    solid_colour,
+                    ..Default::default()
+                };
+                let (id, mapped) = paints.assign(Some(&source), Some(finish))?;
+                assert!(!mapped);
+                assert_eq!(paints.slots.get(&(expected, None)), Some(&id));
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn validate_sparse_material_slots_and_exact_map_links() -> Result<()> {
         for v in [Revision::X17, Revision::X18] {

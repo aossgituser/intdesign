@@ -703,14 +703,56 @@ impl App {
         if ui.button("+   Add piece").clicked() {
             d.items.push(chief::Piece::new(Furniture::Chair));
         }
-        tag(ui, "FINISH SCHEDULE    /    APPLY MANUALLY");
+        if self.house.is_some()
+            && d.materials.is_empty()
+            && ui.button("Match existing finishes to palette").clicked()
+        {
+            d.materials = chief::materials::Request::from_palette(r.palette.colors);
+        }
+        if let Some(house) = &self.house
+            && !d.materials.is_empty()
+        {
+            tag(ui, "NATIVE MATERIAL CHANGES");
+            for request in &mut d.materials {
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut request.rgb);
+                    let mut keys = request.keywords.join(",");
+                    if ui
+                        .add(
+                            TextEdit::singleline(&mut keys)
+                                .hint_text("Material names, comma separated"),
+                        )
+                        .changed()
+                    {
+                        request.keywords = keys.split(',').map(str::to_owned).collect();
+                    }
+                });
+                let edits = request.resolve(&house.doc, &room);
+                let mut enabled = !request.skip;
+                let names = edits
+                    .iter()
+                    .map(|(_, id)| house.doc.palette()[id].name.as_str())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let label = if edits.is_empty() {
+                    format!("{:?} · No change", request.surface)
+                } else {
+                    format!("{:?} · {} slots · {names}", request.surface, edits.len())
+                };
+                ui.checkbox(&mut enabled, label);
+                request.skip = !enabled;
+            }
+        }
+        tag(ui, "FINISH SCHEDULE");
         for f in &mut d.finishes {
             ui.add(TextEdit::singleline(f).desired_width(f32::INFINITY));
         }
         if ui.button("+   Add finish").clicked() {
             d.finishes.push(String::new());
         }
-        ui.label("Experimental X17 / X18 export adds coloured static symbols. Existing items remain. Walls, flooring and unsupported finishes stay in the schedule.");
+        ui.label("Export adds checked furniture and applies checked matches to existing objects in the room bounds and X18 room layers. Review walls and unmatched finishes manually. Schedule text is descriptive.");
         if self.demo {
             ui.label("Sample room only. Open a Chief project to export a furnished copy.");
         }
@@ -807,6 +849,7 @@ mod tests {
             design: Some(Design {
                 items: vec![chief::Piece::new(Furniture::Armchair)],
                 finishes: vec!["Oak".into()],
+                ..Default::default()
             }),
         });
         for step in 0..5 {
