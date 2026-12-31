@@ -1,5 +1,6 @@
 mod details;
 pub mod materials;
+mod rebuild;
 use anyhow::{Context, Result, ensure};
 use atelier::{
     document::{self, Document},
@@ -65,7 +66,10 @@ impl House {
         let mut history = History::interior();
         let mut part = self.first;
         let mut count = 0;
-        for p in design.items.iter().filter(|p| p.include) {
+        for (row, p) in design.items.iter().enumerate().filter(|(_, p)| p.include) {
+            if let Some(face) = design.replacement(row, p, room, &doc)? {
+                ensure!(history.remove_item(face), "Duplicate replacement");
+            }
             let kind = p
                 .kind()
                 .context("Select a furniture type for every included item")?;
@@ -101,11 +105,14 @@ impl House {
                 "Placement rejected for {}",
                 p.name
             );
-            for _ in &mesh.geometries {
+            for g in &mesh.geometries {
                 let t = Target { object, part };
                 let mut f = history.get(t);
-                f.finish.tint = p.rgb;
-                f.finish.solid_colour = true;
+                let base = g.material_index.map(|i| mesh.materials[i].albedo);
+                if !kind.studio() || base.is_some_and(|b| [b.r, b.g, b.b] == [255; 3]) {
+                    f.finish.tint = p.rgb;
+                }
+                f.finish.solid_colour = !kind.studio();
                 history.apply(t, f);
                 ensure!(
                     history.finish(part) == f.finish,
@@ -127,6 +134,9 @@ impl House {
                 match location {
                     materials::Location::Layer(at) => doc.set_layer(at, id)?,
                     materials::Location::Part(target) => {
+                        if !history.present(target.object) {
+                            continue;
+                        }
                         let mut props = history.get(target);
                         props.finish.plan_material = Some(id);
                         ensure!(history.apply(target, props), "Rejected material assignment");
@@ -258,6 +268,8 @@ impl Room {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Design {
+    #[serde(default)]
+    pub replacements: std::collections::BTreeMap<usize, usize>,
     pub items: Vec<Piece>,
     pub finishes: Vec<String>,
     #[serde(default)]

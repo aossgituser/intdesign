@@ -78,7 +78,7 @@ impl Api {
             content.push(json!({"type":"image_url","image_url":{"url":format!("data:image/{mime};base64,{im}")}}));
         }
         let res=self.client.post(format!("{}/chat/completions",self.base)).bearer_auth(self.key.trim()).json(&json!({
- "model":"gpt-4.1","response_format":{"type":"json_object"},"messages":[{"role":"user","content":content}]
+ "model":std::env::var("ATELIER_VISION_MODEL").unwrap_or_else(|_|"gpt-4.1".into()),"response_format":{"type":"json_object"},"messages":[{"role":"user","content":content}]
  })).send()?;
         let obj = output(res)?;
         let raw = obj["choices"][0]["message"]["content"]
@@ -147,17 +147,61 @@ impl Api {
         decode(data)?;
         Ok(data.into())
     }
+    /// Vision returns dimensions and colours only. Keep source identities,
+    /// material bindings and all placement decisions on the client.
+    pub fn fit(&self, room: &Room, image: String, mut design: Design) -> Result<Design> {
+        #[derive(Deserialize)]
+        struct Fit {
+            row: usize,
+            size: [f64; 3],
+            rgb: [u8; 3],
+        }
+        #[derive(Deserialize)]
+        struct Response {
+            fits: Vec<Fit>,
+        }
+        let parts=design.items.iter().enumerate().filter(|(_,p)|p.include&&p.kind().is_some_and(|k|k.studio())).map(|(i,p)|json!({"row":i,"model":p.model,"size":p.size,"at":p.at,"turn":p.turn,"rgb":p.rgb})).collect::<Vec<_>>();
+        ensure!(!parts.is_empty(), "Reconstruct detailed furniture first");
+        let prompt = format!(
+            r#"Fit these parametric 3D meshes to the first reference image using the second image as floor plan. Room is {:.3} by {:.3} metres. Return only JSON {{"fits":[{{"row":0,"size":[0.93,0.85,2.35],"rgb":[220,200,170]}}]}}. Use existing row IDs and local depth, height, width in metres. Estimate intrinsic colour excluding lighting. Preserve uncertain values, limit each dimension adjustment to 25 percent. Objects use X right, Z down and counterclockwise degrees. {}"#,
+            room.width,
+            room.depth,
+            serde_json::to_string(&parts)?
+        );
+        let result: Response = self.vision(&prompt, &[image, wire(room)?])?;
+        let mut seen = std::collections::HashSet::new();
+        ensure!(!result.fits.is_empty(), "No visible details matched");
+        for fit in result.fits {
+            let p = design.items.get_mut(fit.row).context("Unknown fit row")?;
+            ensure!(
+                seen.insert(fit.row) && p.include && p.kind().is_some_and(|k| k.studio()),
+                "Unexpected fit row"
+            );
+            p.rgb = fit.rgb;
+            if !design.replacements.contains_key(&fit.row) {
+                for (v, new) in p.size.iter_mut().zip(fit.size) {
+                    ensure!(
+                        (0.75..=1.25).contains(&(new / *v)),
+                        "Requested dimension exceeds fit limits"
+                    );
+                    *v = new;
+                }
+            }
+        }
+        Ok(design)
+    }
     pub fn extract(&self, room: &Room, render: String) -> Result<Design> {
         let labels: Vec<_> = atelier::library::Furniture::ALL
             .into_iter()
-            .filter(|k| !k.is_detail())
+            .filter(|k| !k.is_detail() && !k.studio())
             .map(|k| k.label())
             .collect();
         let request = format!(
             r#"Analyse the first image against the second (floor plan). Return JSON {{"items":[{{"name":"detailed item and material","model":"exact library label","rgb":[165,125,80],"at":[0,0],"lift":0,"turn":0,"size":[0.8,0.9,2.1],"include":true}}],"finishes":["location, material, colour, application"],"materials":[{{"surface":"upholstery","rgb":[217,200,174],"keywords":["linen","chenille"]}}]}}. For each visible surface use one materials entry per category. Valid categories are floor, ceiling, upholstery, sofa_legs, coffee_table, mantel, picture_frame. Give target RGB and short material name fragments including close alternatives (e.g. oak, walnut, bone, brass). Omit other categories from materials. Describe visible wall paint, curtains, cushions, books, bowls and vases in English in finishes only. Omit absent details. The app places these from geometry. Catalogue other furnishings individually. Library labels: {labels:?}. Map each to closest suitable model or use model "" and include false for unsupported items. Include every surface finish, fixture and built-in in finishes. Use RGB integers. Estimate size [depth,height,width] metres. Room {:.2} m wide x {:.2} m deep. at = bottom centre [x,z] metres from room centre, +x right, +z down the plan. lift metres above floor, turn degrees CCW from facing right. Keep pieces inside, avoid overlaps and openings (orange doors, blue windows)."#,
             room.width, room.depth
         );
-        let d: Design = self.vision(&request, &[render, wire(room)?])?;
+        let mut d: Design = self.vision(&request, &[render, wire(room)?])?;
+        d.replacements.clear();
         ensure!(
             !d.items.is_empty() || !d.finishes.is_empty() || !d.materials.is_empty(),
             "No design details found"
@@ -203,7 +247,16 @@ mod tests {
             json!({"items":[crate::chief::Piece::new(atelier::library::Furniture::Chair)],"finishes":["Ash floor"]}),
         );
         let worker = std::thread::spawn(move || {
-            for (i, reply) in [options, photo.clone(), photo, details].iter().enumerate() {
+            for (i, reply) in [
+                options,
+                photo.clone(),
+                photo,
+                details,
+                chat(json!({"fits":[{"row":0,"size":[0.94,0.85,2.36],"rgb":[211,202,197]}]})),
+            ]
+            .iter()
+            .enumerate()
+            {
                 let (mut stream, _) = server.accept().unwrap();
                 let mut reader = BufReader::new(&stream);
                 let mut header = String::new();
@@ -251,9 +304,20 @@ mod tests {
             &refs,
             Some(&original),
         )?;
-        let details = api.extract(&room, edited)?;
+        let details = api.extract(&room, edited.clone())?;
         assert_eq!(details.items.len(), 1);
         assert_eq!(details.finishes, ["Ash floor"]);
+        let fit = api.fit(
+            &room,
+            edited,
+            Design {
+                items: vec![crate::chief::Piece::new(
+                    atelier::library::Furniture::Lounge,
+                )],
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(fit.items[0].rgb, [211, 202, 197]);
         worker.join().unwrap();
         Ok(())
     }

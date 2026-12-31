@@ -590,6 +590,16 @@ impl App {
         if let Some(h) = &self.house {
             ui.label(room_label(&h.rooms, index));
         }
+        if d.items.iter().any(|p|p.include&&p.kind().is_some_and(Furniture::studio)) &&
+            ui.button("Fit detailed models with AI").on_hover_text("Send the reference image, wireframe and model sizes and colours to OpenAI. Save the fit as a new revision.").clicked(){
+            let api=Api::new(self.key.clone());
+            let (image,palette,prompt,design)=(r.image.clone(),r.palette.clone(),r.prompt.clone(),d.clone());
+            self.run(ui.ctx(),"Fitting furniture to the reference…",move || {
+                let fitted=api?.fit(&room,image.clone(),design)?;
+                Ok(Done::Render(Revision{image,palette,prompt,room:index,design:Some(fitted)}))
+            });
+            return Ok(());
+        }
         ui.label("Check estimated footprints against walls and existing furniture.");
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.perspective, false, "Source image");
@@ -660,6 +670,12 @@ impl App {
             if ui.button("Add room details from schedule").clicked() {
                 d.decorate(&room, &h.doc, r.palette.colors);
             }
+            if ui.button("Reconstruct detailed furniture").on_hover_text("Upgrade meshes and replace matching sofas and coffee tables in the export copy. Uncheck a replacement to keep its original.").clicked(){
+                d.reconstruct(&room,&h.doc);
+            }
+            if !d.replacements.is_empty() {
+                ui.label("Checked replacements will remove the matched originals in the exported copy. Uncheck a row to keep the original.");
+            }
             ui.small("Wall colour uses removable paint panels. Check openings, cushions and tabletop heights before export.");
         }
         tag(ui, "INCLUDED FURNITURE    /    METRES");
@@ -667,6 +683,9 @@ impl App {
         for (i, p) in d.items.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut p.include, format!("{:02}", i + 1));
+                if d.replacements.contains_key(&i) {
+                    ui.label("Replace");
+                }
                 ui.color_edit_button_srgb(&mut p.rgb);
                 ComboBox::from_id_salt(("kind", i))
                     .selected_text(if p.kind().is_none() {

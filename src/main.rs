@@ -340,7 +340,9 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             ui::style(&cc.egui_ctx);
             let mut app = App {
-                key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+                key: std::env::var("OPENAI_API_KEY")
+                    .or_else(|_| std::env::var("ASTRA_API_KEY"))
+                    .unwrap_or_default(),
                 ..Default::default()
             };
             if let Some(p) = std::env::args_os().nth(1) {

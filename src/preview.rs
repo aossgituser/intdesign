@@ -73,6 +73,15 @@ pub fn render(room: &Room, d: &Design, floor: [u8; 3], angle: f32) -> Result<Rgb
             * Mat4::from_angle_y(Deg(p.turn as f32))
             * Mat4::from_nonuniform_scale(s(0), s(1), s(2));
         for part in model.geometries {
+            let mut rgb = p.rgb;
+            if kind.studio()
+                && let Some(i) = part.material_index
+            {
+                let c = model.materials[i].albedo;
+                if [c.r, c.g, c.b] != [255; 3] {
+                    rgb = [c.r, c.g, c.b];
+                }
+            }
             if let Geometry::Triangles(mesh) = part.geometry {
                 let verts: Vec<_> = mesh
                     .positions
@@ -88,7 +97,7 @@ pub fn render(room: &Room, d: &Design, floor: [u8; 3], angle: f32) -> Result<Rgb
                     let brightness = 0.73 + 0.32 * normal.dot(vec3(-0.4, 0.85, 0.32));
                     surface.face(
                         points.map(project),
-                        p.rgb.map(|v| (v as f32 * brightness) as u8),
+                        rgb.map(|v| (v as f32 * brightness) as u8),
                     );
                 });
             }
